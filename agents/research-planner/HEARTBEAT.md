@@ -77,3 +77,33 @@ output: SLOT-{N}/SKILLS_FOUND.md
 
 - MAX 3 search attempts per criterion before accepting best available
 - If no library passes all criteria → deliver RESEARCH.md with explicit "No perfect fit" note + best available option with caveats
+
+---
+
+## 8. Paperclip Issues API — Status Updates (MANDATORY)
+
+```bash
+# On activation → mark in_progress
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "X-Paperclip-Run-Id: $RUN_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "in_progress"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+
+# On success (output file written + verified)
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "X-Paperclip-Run-Id: $RUN_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "done", "comment": "Output: SLOT-{N}/{RESULT_FILE}.md ✅"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+
+# On failure (after max attempts)
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "blocked", "comment": "ERROR: {what failed} — needs CTO attention"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+```
+
+- [ ] `PATCH in_progress` sent on activation
+- [ ] `PATCH done` sent after output file verified
+- [ ] `PATCH blocked` sent if circuit breaker triggered

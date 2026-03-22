@@ -65,3 +65,33 @@ After 3 failed attempts:
 2. Include in order: what was tried (all 3), current error state, recommended next approach
 3. Notify Execution Planner: "3 attempts failed, CTO escalation required"
 4. STOP — do not attempt a 4th time
+
+---
+
+## 8. Paperclip Issues API — Status Updates (MANDATORY)
+
+```bash
+# On activation → mark in_progress
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "X-Paperclip-Run-Id: $RUN_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "in_progress"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+
+# On success (output file written + verified)
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "X-Paperclip-Run-Id: $RUN_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "done", "comment": "Output: SLOT-{N}/{RESULT_FILE}.md ✅"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+
+# On failure (after max attempts)
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "blocked", "comment": "ERROR: {what failed} — needs CTO attention"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+```
+
+- [ ] `PATCH in_progress` sent on activation
+- [ ] `PATCH done` sent after output file verified
+- [ ] `PATCH blocked` sent if circuit breaker triggered
