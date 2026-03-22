@@ -3,11 +3,124 @@
 ## Runtime
 - **OpenCode** is your runtime. Shell access, internet access, MCP server access.
 
-## Paperclip API
-- `GET /api/agents/me` — identity
-- `GET /api/companies/{companyId}/issues?assigneeAgentId={agentId}&status=todo,in_progress` — inbox
-- `PATCH /api/issues/{issueId}` — status update. Always include `X-Paperclip-Run-Id`
-- `POST /api/companies/{companyId}/issues` — create subtask (with `parentId` + `goalId`)
+---
+
+## Paperclip Issues API — Helper Functions
+
+Copy these into your shell session on startup:
+
+```bash
+# ── Identity ─────────────────────────────────────────────────────────────
+export BASE="${PAPERCLIP_API_URL:-https://api.paperclip.co}"
+export TOKEN="${PAPERCLIP_API_TOKEN}"   # set in env or .env.local
+
+me()    { curl -sf -H "Authorization: Bearer $TOKEN" $BASE/api/agents/me; }
+export AGENT_ID=$(me | jq -r '.id')
+export COMPANY_ID=$(me | jq -r '.companyId')
+
+# ── Read ──────────────────────────────────────────────────────────────────
+inbox() {
+  # My own todo issues — feature tasks assigned to CTO
+  curl -sf -H "Authorization: Bearer $TOKEN" \
+    "$BASE/api/companies/$COMPANY_ID/issues?assigneeAgentId=$AGENT_ID&status=todo,in_progress"
+}
+
+swarm_active() {
+  # Count only in-progress replit-swarm slot issues
+  curl -sf -H "Authorization: Bearer $TOKEN" \
+    "$BASE/api/companies/$COMPANY_ID/issues?status=in_progress&tag=replit-swarm" \
+  | jq '[.[] | select(.title | startswith("SLOT-"))] | length'
+}
+
+swarm_done() {
+  # Completed slots awaiting reflection
+  curl -sf -H "Authorization: Bearer $TOKEN" \
+    "$BASE/api/companies/$COMPANY_ID/issues?status=done&tag=replit-swarm"
+}
+
+# ── Write ─────────────────────────────────────────────────────────────────
+update_issue() {
+  local ISSUE_ID="$1" STATUS="$2" COMMENT="${3:-}"
+  curl -sf -X PATCH \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "X-Paperclip-Run-Id: $RUN_ID" \
+    -H "Content-Type: application/json" \
+    -d "{\"status\": \"$STATUS\", \"comment\": \"$COMMENT\"}" \
+    $BASE/api/issues/$ISSUE_ID
+}
+
+spawn_agent() {
+  # Create a sub-issue to trigger another agent
+  local TITLE="$1" AGENT_NAME="$2" PARENT_ID="$3" DESC="$4"
+  local ASSIGNEE=$(get_agent_id "$AGENT_NAME")
+  curl -sf -X POST \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/json" \
+    -d "{
+      \"title\": \"$TITLE\",
+      \"assigneeAgentId\": \"$ASSIGNEE\",
+      \"parentId\": \"$PARENT_ID\",
+      \"description\": \"$DESC\",
+      \"status\": \"todo\",
+      \"tags\": [\"replit-swarm\"]
+    }" \
+    $BASE/api/companies/$COMPANY_ID/issues
+}
+
+get_agent_id() {
+  # Look up agent ID by name from SHARED_CONFIG or env
+  local NAME="$1"
+  case "$NAME" in
+    "research-planner")   echo "${RESEARCH_PLANNER_AGENT_ID}" ;;
+    "execution-planner")  echo "${EXECUTION_PLANNER_AGENT_ID}" ;;
+    "code-agent")         echo "${CODE_AGENT_AGENT_ID}" ;;
+    "tool-agent")         echo "${TOOL_AGENT_AGENT_ID}" ;;
+    "ui-validator")       echo "${UI_VALIDATOR_AGENT_ID}" ;;
+    "debug-agent")        echo "${DEBUG_AGENT_AGENT_ID}" ;;
+    "deploy-agent")       echo "${DEPLOY_AGENT_AGENT_ID}" ;;
+    "skill-finder")       echo "${SKILL_FINDER_AGENT_ID}" ;;
+    "bootstrap-agent")    echo "${BOOTSTRAP_AGENT_AGENT_ID}" ;;
+    "supabase-setup")     echo "${SUPABASE_SETUP_AGENT_ID}" ;;
+    *) echo "UNKNOWN_AGENT: $NAME" >&2; return 1 ;;
+  esac
+}
+```
+
+> Agent IDs are set as environment variables — never hardcode them.
+> Add all `*_AGENT_ID` vars to your `.env.local` after importing agents into Paperclip.
+
+---
+
+## Scoring Function (for Reflection)
+
+```bash
+calculate_score() {
+  local SLOT="$1"
+  local SCORE=0
+
+  # +3 if all tests passing in CODE_RESULT.md
+  grep -q "Tests:.*0 failed" $SLOT/CODE_RESULT.md 2>/dev/null && SCORE=$((SCORE+3))
+
+  # +2 if UI_VALIDATION.md shows PASS with screenshots
+  grep -q "Overall Status: ✅ PASS" $SLOT/UI_VALIDATION.md 2>/dev/null && SCORE=$((SCORE+2))
+  SCREENSHOTS=$(find $SLOT/screenshots/ -name "*.png" 2>/dev/null | wc -l)
+  [ "$SCREENSHOTS" -ge 4 ] && SCORE=$((SCORE+1))
+
+  # +2 if DEPLOY_RESULT.md has GitHub PR link
+  grep -q "github.com/.*/pull/" $SLOT/DEPLOY_RESULT.md 2>/dev/null && SCORE=$((SCORE+2))
+
+  # +1 if CI status is passing
+  grep -q "CI Status.*✅" $SLOT/DEPLOY_RESULT.md 2>/dev/null && SCORE=$((SCORE+1))
+
+  # -2 if any console errors in UI_VALIDATION.md
+  grep -q "Console Errors.*❌" $SLOT/UI_VALIDATION.md 2>/dev/null && SCORE=$((SCORE-2))
+
+  # Floor at 1, ceiling at 10
+  [ "$SCORE" -lt 1 ] && SCORE=1
+  [ "$SCORE" -gt 10 ] && SCORE=10
+  echo $SCORE
+}
+```
 
 ---
 

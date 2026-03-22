@@ -4,6 +4,64 @@
 
 ---
 
+## Paperclip Issues API (ALL agents must use this)
+
+Every agent communicates via Paperclip Issues — not just via files.
+
+```bash
+BASE="${PAPERCLIP_API_URL:-https://api.paperclip.co}"
+TOKEN="${PAPERCLIP_API_TOKEN}"
+
+# 1. On startup: identify yourself + find your assigned issue
+ME=$(curl -sf -H "Authorization: Bearer $TOKEN" $BASE/api/agents/me)
+AGENT_ID=$(echo $ME | jq -r '.id')
+COMPANY_ID=$(echo $ME | jq -r '.companyId')
+
+# 2. Get your inbox (issues assigned to you, status=todo)
+MY_ISSUES=$(curl -sf -H "Authorization: Bearer $TOKEN" \
+  "$BASE/api/companies/$COMPANY_ID/issues?assigneeAgentId=$AGENT_ID&status=todo")
+
+# 3. Mark your issue in_progress when starting
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "X-Paperclip-Run-Id: $RUN_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "in_progress"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+
+# 4. Mark done when finished
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "X-Paperclip-Run-Id: $RUN_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "done", "comment": "Output: SLOT-{N}/{YOUR_RESULT}.md"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+
+# 5. Mark blocked on failure (max 3 attempts)
+curl -X PATCH -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "blocked", "comment": "ERROR: {what failed}"}' \
+  $BASE/api/issues/$MY_ISSUE_ID
+```
+
+**Every agent must:**
+1. `PATCH status=in_progress` on first activation
+2. `PATCH status=done` when output file is written and verified
+3. `PATCH status=blocked` on unrecoverable failure (after 3 circuit-breaker attempts)
+4. Always include `X-Paperclip-Run-Id` header on every PATCH
+
+**Agent IDs** are loaded from environment variables set in `.env.local`:
+```
+RESEARCH_PLANNER_AGENT_ID=...
+EXECUTION_PLANNER_AGENT_ID=...
+CODE_AGENT_AGENT_ID=...
+TOOL_AGENT_AGENT_ID=...
+UI_VALIDATOR_AGENT_ID=...
+DEBUG_AGENT_AGENT_ID=...
+DEPLOY_AGENT_AGENT_ID=...
+SKILL_FINDER_AGENT_ID=...
+```
+
+---
+
 ## Mandated Tech Stack (NOT replaceable)
 
 | Layer | Technology |
